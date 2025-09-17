@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-subnet-router
+  labels:
+    app: subnet-router
+spec:
+  replicas: {{ .Values.subnetRouter.replicas }}
+  selector:
+    matchLabels:
+      app: subnet-router
+  serviceName: {{ .Release.Name }}-subnet-router-headless
+  template:
+    metadata:
+      labels:
+        app: subnet-router
+    spec:
+      containers:
+      - env:
+        {{- range .Values.subnetRouter.tailscale.env }}
+        - name: {{ .name }}
+          value: {{ .value | quote }} 
+        {{- end }}
+        - name: KUBERNETES_CLUSTER_DOMAIN
+          value: {{ quote .Values.kubernetesClusterDomain }}
+        image: {{ .Values.subnetRouter.tailscale.image.repository }}:{{ .Values.subnetRouter.tailscale.image.tag | default .Chart.AppVersion }}
+        imagePullPolicy: {{ .Values.subnetRouter.tailscale.imagePullPolicy }}
+        name: tailscale
+        resources: {}
+        securityContext: {{- toYaml .Values.subnetRouter.tailscale.containerSecurityContext
+          | nindent 10 }}
+        volumeMounts:
+        - mountPath: /tsstate
+          name: tsstate
+      serviceAccountName: {{ .Release.Name }}-tailscale
+      volumes:
+      - emptyDir: {}
+        name: tsstate
+  updateStrategy: {}

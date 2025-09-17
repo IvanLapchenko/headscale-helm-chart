@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-ui
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  type: {{ .Values.headscaleUI.type }}
+  selector:
+    app: {{ .Release.Name }}
+  ports:
+  {{- .Values.headscaleUI.ports | toYaml | nindent 2 }}
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-api
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  type: {{ .Values.headscaleApi.type }}
+  selector:
+    app: {{ .Release.Name }}
+  ports:
+  {{- .Values.headscaleApi.ports | toYaml | nindent 2 }}
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-subnet-router-headless
+  labels:
+    app: subnet-router
+spec:
+  type: {{ .Values.subnetRouterHeadless.type }}
+  selector:
+  {{- if .Values.subnetRouterHeadless.ports }}
+  ports:
+  {{- .Values.subnetRouterHeadless.ports | toYaml | nindent 2 }}
+  {{- end }}

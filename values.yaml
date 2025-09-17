@@ -1,0 +1,176 @@
+kubernetesClusterDomain: cluster.local
+
+headscale:
+  backend:
+    podSecurityContext:
+      runAsGroup: 0
+      runAsUser: 0
+    
+    env:
+    - name: HEADSCALE_DERP_URLS
+      value: https://controlplane.tailscale.com/derpmap/default
+
+    image:
+      repository: ghcr.io/juanfont/headscale
+      tag: v0.24.3
+
+    ports:
+      - port: 47239
+      - port: 3478
+      - port: 80
+
+    volumeMounts:
+    - mountPath: /etc/headscale
+      name: headscale-config
+    - mountPath: /var/lib/headscale
+      name: headscale-data
+    resources: {}
+
+  frontend:
+    podSecurityContext:
+      runAsGroup: 0
+      runAsUser: 0
+
+    image:
+      repository: ghcr.io/gurucomputing/headscale-ui
+      tag: 2025.03.21
+
+    ports:
+      - port: 8080
+      - port: 8443
+
+    volumeMounts:
+    - mountPath: /etc/headscale
+      name: headscale-config
+    - mountPath: /var/lib/headscale
+      name: headscale-data
+    resources: {}
+
+  replicas: 1
+
+headscaleConfig:
+  configYaml: |-
+    dns:
+      nameservers:
+        global:
+          - 1.1.1.1
+          - 1.0.0.1
+        split:
+          svc.cluster.local:
+            - REPLACE_KUBE_DNS_SERVICE_IP
+      magic_dns: false
+    server_url: https://REPLACE_API_ADDRESS
+    listen_addr: 0.0.0.0:47239
+    metrics_listen_addr: 127.0.0.1:9090
+    noise:
+      private_key_path: /var/lib/headscale/noise_private.key
+    prefixes:
+      v4: 100.64.1.0/24
+    disable_check_updates: true
+    database:
+      type: sqlite3
+      sqlite:
+        path: /var/lib/headscale/db.sqlite
+    log:
+      format: text
+      level: info
+    derp:
+      server:
+        enabled: true
+        region_id: 999
+        region_code: "headscale"
+        region_name: "Headscale Embedded DERP"
+        stun_listen_addr: "0.0.0.0:3478"
+        private_key_path: /var/lib/headscale/derp_server_private.key
+      urls:
+        - https://controlplane.tailscale.com/derpmap/default
+      paths: []
+      auto_update_enabled: true
+      update_frequency: 24h
+
+subnetRouter:
+  replicas: 1
+  tailscale:
+    containerSecurityContext:
+      runAsUser: 0
+    env:
+    - name: TS_KUBE_SECRET
+      value: ""
+    - name: TS_USERSPACE
+      value: true
+    - name: TS_ACCEPT_DNS
+      value: true
+    - name: TS_AUTHKEY
+      value: REPLACE_SUBNET_ROUTER_AUTH_KEY
+    - name: TS_EXTRA_ARGS
+      value: "--login-server=http://REPLACE_API_ADDRESS:47239 --advertise-routes=REPLACE_SERVICES_SUBNET,REPLACE_PODS_SUBNET --accept-routes"
+    - name: TS_SOCKET
+      value: "/tmp/tailscaled.sock"
+    image:
+      repository: ghcr.io/tailscale/tailscale
+      tag: v1.80
+    imagePullPolicy: Always
+
+headscaleApi:
+  ports:
+  - name: api
+    port: 47239
+    protocol: TCP
+    targetPort: 47239
+  type: ClusterIP
+
+headscaleUI:
+  ports:
+  - name: http
+    port: 80
+    protocol: TCP
+    targetPort: 8080
+  - name: https
+    port: 443
+    protocol: TCP
+    targetPort: 8443
+  type: ClusterIP
+
+pvc:
+  headscalePvc:
+    storageRequest: 10Gi
+    
+subnetRouterHeadless:
+  ports:
+  - name: dummy
+    port: 9999
+    targetPort: 9999
+  type: ClusterIP
+
+tailscale:
+  serviceAccount:
+    annotations: {}
+
+ingressApi:
+  enabled: true
+  ingressClassName: nginx
+  host: "REPLACE_API_ADDRESS"
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-plg
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  tls:
+    - hosts:
+        - REPLACE_API_ADDRESS
+
+ingressUI:
+  enabled: true
+  ingressClassName: nginx
+  host: "plg-vpn-ui.bkw-dep.ch"
+  annotations:
+    nginx.ingress.kubernetes.io/auth-secret: headscale-basic-auth
+    nginx.ingress.kubernetes.io/auth-type: basic
+    cert-manager.io/cluster-issuer: letsencrypt-plg
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  tls:
+    - hosts:
+        - plg-vpn-ui.bkw-dep.ch
+
+
+# helm upgrade --install --namespace plg-headscale --create-namespace --wait playground-headscale .
+
+# sudo tailscale up --login-server=https://REPLACE_API_ADDRESS --auth-key=REPLACE_AUTH_KEY --accept-routes --accept-dns

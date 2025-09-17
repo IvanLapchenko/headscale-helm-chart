@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.headscale.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      containers:
+      - name: {{ .Release.Name}}-api
+        {{- with .Values.headscale.backend.podSecurityContext }}
+        securityContext:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        command:
+        - headscale
+        - serve
+        env:
+        {{- range .Values.headscale.backend.env }}
+        - name: {{ .name }}
+          value: {{ .value | quote }} 
+        {{- end }}
+        - name: KUBERNETES_CLUSTER_DOMAIN
+          value: {{ quote .Values.kubernetesClusterDomain }}
+        image: {{ .Values.headscale.backend.image.repository }}:{{ .Values.headscale.backend.image.tag | default .Chart.AppVersion }}
+        ports:
+        {{- range .Values.headscale.backend.ports }}
+        - containerPort: {{ .port }}
+        {{- end }}
+        resources: 
+          {{- toYaml .Values.headscale.backend.resources | nindent 12 }}
+        
+        volumeMounts:
+        {{- range .Values.headscale.backend.volumeMounts }}
+        - mountPath: {{ .mountPath }}
+          name: {{ .name | quote }} 
+        {{- end }}
+
+      - name: {{ .Release.Name }}-ui
+        env:
+        - name: KUBERNETES_CLUSTER_DOMAIN
+          value: {{ quote .Values.kubernetesClusterDomain }}
+        image: {{ .Values.headscale.frontend.image.repository }}:{{ .Values.headscale.frontend.image.tag | default .Chart.AppVersion }}
+        ports:
+        {{- range .Values.headscale.frontend.ports }}
+        - containerPort: {{ .port }}
+        {{- end }}
+        resources: 
+          {{- toYaml .Values.headscale.frontend.resources | nindent 12 }}
+        {{- with .Values.headscale.frontend.podSecurityContext }}
+        securityContext:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+        {{- range .Values.headscale.frontend.volumeMounts }}
+        - mountPath: {{ .mountPath }}
+          name: {{ .name | quote }} 
+        {{- end }}
+      imagePullSecrets:
+      - name: dockerhub-secret
+      volumes:
+        - name: headscale-config
+          configMap:
+            name: {{ .Release.Name }}-config
+        - name: headscale-data
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-pvc
+        
